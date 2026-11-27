@@ -55,6 +55,57 @@ async def health() -> dict[str, object]:
     }
 
 
+@app.post("/api/debug-audio")
+async def debug_audio(payload: ReelRequest) -> dict[str, object]:
+    """Temporary diagnostic to inspect raw Instagram audio streams."""
+    import json
+    import subprocess
+    import yt_dlp
+
+    def _inspect() -> dict[str, object]:
+        out: dict[str, object] = {}
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+            info = ydl.extract_info(payload.url, download=False)
+            formats = info.get("formats") or []
+            out["formats"] = [
+                {"id": f.get("format_id"), "vcodec": f.get("vcodec"), "acodec": f.get("acodec"), "url_host": (f.get("url") or "").split("/")[2] if f.get("url") else None}
+                for f in formats
+            ]
+            # Probe format '0' (video_versions[0]) with ffprobe directly
+            f0 = next((f for f in formats if f.get("format_id") == "0"), None)
+            if f0 and f0.get("url"):
+                try:
+                    probe = subprocess.check_output(
+                        ["ffprobe", "-v", "error", "-show_entries", "stream=index,codec_type,codec_name", "-of", "json", f0["url"]],
+                        text=True,
+                        timeout=15,
+                    )
+                    out["f0_ffprobe"] = json.loads(probe)
+                except Exception as exc:
+                    out["f0_ffprobe_err"] = str(exc)
+
+            # Check Instagram GraphQL shortcode query & ?__a=1&__d=dis via yt-dlp's InstagramIE session
+            ie = ydl.get_info_extractor("Instagram")
+            shortcode = info.get("id")
+            if shortcode:
+                try:
+                    a1 = ie._download_json(
+                        f"https://www.instagram.com/reel/{shortcode}/?__a=1&__d=dis",
+                        shortcode, fatal=False, impersonate=True, headers=ie._api_headers
+                    )
+                    out["a1_keys"] = list(a1.keys()) if isinstance(a1, dict) else str(type(a1))
+                    if isinstance(a1, dict):
+                        items = a1.get("items") or []
+                        if items and isinstance(items[0], dict):
+                            out["a1_has_audio"] = items[0].get("has_audio")
+                            out["a1_clips"] = items[0].get("clips_metadata")
+                except Exception as exc:
+                    out["a1_err"] = str(exc)
+        return out
+
+    return await asyncio.to_thread(_inspect)
+
+
 @app.post("/api/info")
 async def get_reel_info(payload: ReelRequest) -> dict[str, object]:
     """Extract metadata and available quality options for an Instagram Reel."""
