@@ -80,19 +80,20 @@
 
           <div class="controls-row">
             <div class="select-group">
-              <label for="qualitySelect" class="small-label">Format / Quality</label>
-              <select id="qualitySelect">
-                <option value="best">Best Quality (MP4)</option>
-                <option value="max_1080">Up to 1080p (MP4)</option>
-                <option value="max_720">Up to 720p (MP4)</option>
-                <option value="audio_mp3">Audio Only (MP3)</option>
-              </select>
+              <span class="small-label">Format (Highest Quality)</span>
+              <div class="format-radio-group" role="radiogroup" aria-label="Download format">
+                <label class="radio-pill">
+                  <input type="radio" name="formatMode" value="best" checked />
+                  <span>MP4</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="formatMode" value="audio_mp3" />
+                  <span>MP3</span>
+                </label>
+              </div>
             </div>
 
             <div class="action-buttons">
-              <button type="button" class="btn btn-secondary" id="inspectBtn">
-                Inspect Reel
-              </button>
               <button type="submit" class="btn btn-primary" id="downloadBtn">
                 Download Reel
               </button>
@@ -145,32 +146,6 @@
           </button>
         </div>
         <div id="batchList" class="files-list"></div>
-      </section>
-
-      <section id="previewCard" class="card preview-card" hidden>
-        <div class="preview-layout">
-          <div class="thumb-wrap">
-            <img id="previewThumb" alt="Reel thumbnail preview" />
-            <span id="previewDuration" class="duration-badge" hidden></span>
-          </div>
-          <div class="preview-meta">
-            <div class="meta-top">
-              <span id="previewAuthor" class="author-badge"></span>
-              <span id="previewResolution" class="res-badge" hidden></span>
-            </div>
-            <h2 id="previewTitle"></h2>
-            <p id="previewDesc" class="desc-text"></p>
-            <div class="stats-row" id="previewStats"></div>
-            <div class="preview-actions">
-              <button type="button" class="btn btn-primary" id="previewDownloadBtn">
-                Download Selected Format
-              </button>
-              <a id="openOriginalLink" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">
-                Open on Instagram
-              </a>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section id="resultCard" class="card result-card" hidden>

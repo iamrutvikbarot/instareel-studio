@@ -1,4 +1,4 @@
-const CACHE_NAME = "instareel-studio-v4";
+const CACHE_NAME = "instareel-studio-v5";
 const SHELL_ASSETS = [
   "/",
   "/static/styles.css",

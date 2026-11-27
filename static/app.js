@@ -3,10 +3,7 @@ const clearBtn = document.getElementById("clearBtn");
 const pasteBtn = document.getElementById("pasteBtn");
 const sampleBtn = document.getElementById("sampleBtn");
 const urlHint = document.getElementById("urlHint");
-const qualitySelect = document.getElementById("qualitySelect");
-const inspectBtn = document.getElementById("inspectBtn");
 const downloadBtn = document.getElementById("downloadBtn");
-const previewDownloadBtn = document.getElementById("previewDownloadBtn");
 const reelForm = document.getElementById("reelForm");
 const cookiesFile = document.getElementById("cookiesFile");
 const cookiesInput = document.getElementById("cookiesInput");
@@ -20,16 +17,6 @@ const batchCard = document.getElementById("batchCard");
 const batchSummary = document.getElementById("batchSummary");
 const batchList = document.getElementById("batchList");
 const batchZipBtn = document.getElementById("batchZipBtn");
-
-const previewCard = document.getElementById("previewCard");
-const previewThumb = document.getElementById("previewThumb");
-const previewDuration = document.getElementById("previewDuration");
-const previewAuthor = document.getElementById("previewAuthor");
-const previewResolution = document.getElementById("previewResolution");
-const previewTitle = document.getElementById("previewTitle");
-const previewDesc = document.getElementById("previewDesc");
-const previewStats = document.getElementById("previewStats");
-const openOriginalLink = document.getElementById("openOriginalLink");
 
 const resultCard = document.getElementById("resultCard");
 const resultFilename = document.getElementById("resultFilename");
@@ -50,6 +37,12 @@ const IG_URL_EXTRACT_RE =
 let deferredInstallPrompt = null;
 let lastBatchFilenames = [];
 let currentResultFilename = null;
+let isDownloading = false;
+
+function getSelectedFormat() {
+  const checked = document.querySelector('input[name="formatMode"]:checked');
+  return checked ? checked.value : "best";
+}
 
 function extractInstagramUrls(rawText) {
   if (!rawText) return [];
@@ -79,9 +72,8 @@ function setBanner(message, type = "info") {
 }
 
 function setBusy(busy, label = "") {
-  inspectBtn.disabled = busy;
+  isDownloading = busy;
   downloadBtn.disabled = busy;
-  previewDownloadBtn.disabled = busy;
   if (busy && label) {
     setBanner(label, "info");
   }
@@ -92,14 +84,6 @@ function formatBytes(bytes) {
   const units = ["B", "KB", "MB", "GB"];
   const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   return `${(bytes / Math.pow(1024, idx)).toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
-}
-
-function formatDuration(seconds) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "";
-  const total = Math.round(seconds);
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
 function updateUrlValidation() {
@@ -198,7 +182,6 @@ function clearAllTransientUi() {
   resultCard.hidden = true;
   resultPlayerWrap.innerHTML = "";
   currentResultFilename = null;
-  previewCard.hidden = true;
 }
 
 function removeFilenameFromUi(filename) {
@@ -223,116 +206,17 @@ function removeFilenameFromUi(filename) {
   }
 }
 
-function renderPreview(info) {
-  previewCard.hidden = false;
-  previewTitle.textContent = info.title || "Instagram Reel";
-  previewDesc.textContent = info.description || "No caption provided.";
-  previewAuthor.textContent = info.uploader_id ? `@${info.uploader_id}` : info.uploader || "Instagram";
-
-  if (info.width && info.height) {
-    previewResolution.hidden = false;
-    previewResolution.textContent = `${info.width}×${info.height}`;
-  } else {
-    previewResolution.hidden = true;
-  }
-
-  const durText = formatDuration(info.duration);
-  if (durText) {
-    previewDuration.hidden = false;
-    previewDuration.textContent = durText;
-  } else {
-    previewDuration.hidden = true;
-  }
-
-  if (info.thumbnail) {
-    previewThumb.src = `/api/thumbnail?url=${encodeURIComponent(info.thumbnail)}`;
-    previewThumb.onerror = () => {
-      previewThumb.removeAttribute("src");
-    };
-  } else {
-    previewThumb.removeAttribute("src");
-  }
-
-  previewStats.innerHTML = "";
-  if (Number.isFinite(info.view_count)) {
-    const span = document.createElement("span");
-    span.textContent = `${info.view_count.toLocaleString()} views`;
-    previewStats.appendChild(span);
-  }
-  if (Number.isFinite(info.like_count)) {
-    const span = document.createElement("span");
-    span.textContent = `${info.like_count.toLocaleString()} likes`;
-    previewStats.appendChild(span);
-  }
-
-  openOriginalLink.href = info.webpage_url || extractInstagramUrls(urlInput.value)[0] || "#";
-
-  if (Array.isArray(info.formats) && info.formats.length > 0) {
-    const previous = qualitySelect.value;
-    qualitySelect.innerHTML = "";
-    for (const fmt of info.formats) {
-      const opt = document.createElement("option");
-      opt.value = fmt.id;
-      opt.textContent = fmt.label;
-      qualitySelect.appendChild(opt);
-    }
-    if ([...qualitySelect.options].some((o) => o.value === previous)) {
-      qualitySelect.value = previous;
-    }
-  }
-}
-
-async function handleInspect() {
-  const urls = updateUrlValidation();
-  if (urls.length === 0) {
-    setBanner("Please enter a valid Instagram Reel URL first.", "error");
-    return;
-  }
-  const targetUrl = urls[0];
-  setBusy(
-    true,
-    urls.length > 1
-      ? `Inspecting first of ${urls.length} Reel URLs…`
-      : "Fetching Reel metadata from Instagram…"
-  );
-  try {
-    const info = await apiRequest("/api/info", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: targetUrl,
-        cookies_text: cookiesInput.value.trim() || null,
-        proxy_url: proxyInput.value.trim() || null,
-      }),
-    });
-    renderPreview(info);
-    if (info.has_audio === false) {
-      const reason = info.audio_muted_reason || "Instagram omitted the audio stream for this request.";
-      setBanner(
-        `Reel metadata loaded, but Instagram muted the audio (${reason}). Try adding logged-in Instagram cookies in Advanced Options.`,
-        "info"
-      );
-    } else {
-      setBanner("Reel metadata loaded. Choose a quality and click Download.", "success");
-    }
-  } catch (err) {
-    previewCard.hidden = true;
-    setBanner(err.message, "error");
-  } finally {
-    setBusy(false);
-  }
-}
-
 async function runSingleDownload(targetUrl) {
   batchCard.hidden = true;
-  setBusy(true, "Downloading Reel and preparing MP4/MP3…");
+  const qualityId = getSelectedFormat();
+  setBusy(true, `Preparing ${qualityId === "audio_mp3" ? "MP3" : "highest quality MP4"}…`);
   try {
     const res = await apiRequest("/api/download", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         url: targetUrl,
-        quality_id: qualitySelect.value,
+        quality_id: qualityId,
         cookies_text: cookiesInput.value.trim() || null,
         proxy_url: proxyInput.value.trim() || null,
       }),
@@ -345,9 +229,10 @@ async function runSingleDownload(targetUrl) {
         "info"
       );
     } else {
-      setBanner(`Downloaded "${res.filename}" (${formatBytes(res.size_bytes)}).`, "success");
+      setBanner(`Ready to download "${res.filename}" (${formatBytes(res.size_bytes)}).`, "success");
     }
     await loadFiles();
+    resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
     setBanner(err.message, "error");
   } finally {
@@ -390,7 +275,9 @@ async function runBatchDownload(urls) {
     return { row, url, titleEl, statusEl, actions };
   });
 
-  setBusy(true, `Downloading ${urls.length} Reels…`);
+  const qualityId = getSelectedFormat();
+  setBusy(true, `Processing ${urls.length} Reels…`);
+  batchCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
   let cursor = 0;
   const concurrency = Math.min(2, urls.length);
@@ -406,7 +293,7 @@ async function runBatchDownload(urls) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             url: item.url,
-            quality_id: qualitySelect.value,
+            quality_id: qualityId,
             cookies_text: cookiesInput.value.trim() || null,
             proxy_url: proxyInput.value.trim() || null,
           }),
@@ -457,9 +344,9 @@ async function runBatchDownload(urls) {
   }
 
   if (failed === 0) {
-    setBanner(`All ${completed} Reels downloaded and ready.`, "success");
+    setBanner(`All ${completed} Reels ready — tap Save or Download All (.zip).`, "success");
   } else if (completed > 0) {
-    setBanner(`Downloaded ${completed} Reels (${failed} failed).`, "info");
+    setBanner(`Prepared ${completed} Reels (${failed} failed).`, "info");
   } else {
     setBanner(`All ${failed} downloads failed.`, "error");
   }
@@ -467,6 +354,7 @@ async function runBatchDownload(urls) {
 }
 
 async function handleDownload() {
+  if (isDownloading) return;
   const urls = updateUrlValidation();
   if (urls.length === 0) {
     setBanner("Please enter at least one valid Instagram Reel URL.", "error");
@@ -593,6 +481,15 @@ deleteAllBtn.addEventListener("click", async () => {
 
 urlInput.addEventListener("input", updateUrlValidation);
 
+urlInput.addEventListener("paste", () => {
+  setTimeout(() => {
+    const urls = updateUrlValidation();
+    if (urls.length > 0 && !isDownloading) {
+      handleDownload();
+    }
+  }, 20);
+});
+
 clearBtn.addEventListener("click", () => {
   urlInput.value = "";
   updateUrlValidation();
@@ -606,7 +503,10 @@ pasteBtn.addEventListener("click", async () => {
       urlInput.value = urlInput.value.trim()
         ? `${urlInput.value.trim()}\n${text.trim()}`
         : text.trim();
-      updateUrlValidation();
+      const urls = updateUrlValidation();
+      if (urls.length > 0 && !isDownloading) {
+        await handleDownload();
+      }
     }
   } catch {
     setBanner("Clipboard access was denied by browser; please paste manually (Ctrl+V).", "info");
@@ -615,7 +515,10 @@ pasteBtn.addEventListener("click", async () => {
 
 sampleBtn.addEventListener("click", () => {
   urlInput.value = sampleBtn.dataset.sample || "";
-  updateUrlValidation();
+  const urls = updateUrlValidation();
+  if (urls.length > 0 && !isDownloading) {
+    handleDownload();
+  }
 });
 
 cookiesFile.addEventListener("change", async () => {
@@ -629,8 +532,6 @@ clearCookiesBtn.addEventListener("click", () => {
   cookiesFile.value = "";
 });
 
-inspectBtn.addEventListener("click", handleInspect);
-previewDownloadBtn.addEventListener("click", handleDownload);
 refreshFilesBtn.addEventListener("click", loadFiles);
 
 reelForm.addEventListener("submit", (event) => {

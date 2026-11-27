@@ -156,6 +156,43 @@ h3 {
   color: #fca5a5;
 }
 
+.format-radio-group {
+  display: inline-flex;
+  gap: 8px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.radio-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.radio-pill input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.radio-pill span {
+  padding: 8px 20px;
+  border-radius: 9px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.radio-pill input[type="radio"]:checked + span {
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent-start), var(--accent-mid), var(--accent-end));
+  box-shadow: 0 4px 12px rgba(221, 42, 123, 0.3);
+}
+
 .pill {
   font-size: 0.78rem;
   padding: 5px 10px;
