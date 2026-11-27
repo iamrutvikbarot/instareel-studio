@@ -266,6 +266,36 @@ def _attach_instagram_audio_hook(ydl: yt_dlp.YoutubeDL) -> dict[str, Any]:
             captured["clips_audio"] = _extract_clips_audio_from_product(product_media)
             dash = product_media.get("video_dash_manifest") or ""
             captured["dash_adaptations"] = re.findall(r"<AdaptationSet[^>]+>", dash)
+            shortcode = product_media.get("code") or result.get("id")
+            if product_media.get("has_audio") is False and shortcode:
+                try:
+                    embed_html = ie._download_webpage(
+                        f"https://www.instagram.com/p/{shortcode}/embed/captioned/",
+                        shortcode,
+                        note="Checking embed page",
+                        fatal=False,
+                        impersonate=True,
+                    ) or ""
+                    captured["embed_len"] = len(embed_html)
+                    captured["embed_has_audio_true"] = '"has_audio":true' in embed_html or '\\"has_audio\\":true' in embed_html
+                    captured["embed_audio_dash"] = 'contentType="audio"' in embed_html or 'contentType=\\"audio\\"' in embed_html
+                    captured["embed_prog_audio"] = re.findall(r'progressive_download_url[^"\']+["\']([^"\']+)', embed_html)[:3]
+                except Exception as exc:
+                    captured["embed_err"] = str(exc)
+                try:
+                    page_html = ie._download_webpage(
+                        f"https://www.instagram.com/reel/{shortcode}/",
+                        shortcode,
+                        note="Checking reel webpage",
+                        fatal=False,
+                        impersonate=True,
+                    ) or ""
+                    captured["page_len"] = len(page_html)
+                    captured["page_has_audio_true"] = '"has_audio":true' in page_html
+                    captured["page_audio_dash"] = 'contentType="audio"' in page_html or 'contentType=\\"audio\\"' in page_html
+                    captured["page_prog_audio"] = re.findall(r'progressive_download_url":"([^"]+)"', page_html)[:3]
+                except Exception as exc:
+                    captured["page_err"] = str(exc)
         return result
 
     ie._extract_product_media = wrapped  # type: ignore[method-assign]
