@@ -283,6 +283,17 @@ def extract_reel_info(
             "view_count": info.get("view_count"),
             "like_count": info.get("like_count"),
             "formats": _summarize_formats(info),
+            "raw_formats": [
+                {
+                    "format_id": f.get("format_id"),
+                    "ext": f.get("ext"),
+                    "vcodec": f.get("vcodec"),
+                    "acodec": f.get("acodec"),
+                    "width": f.get("width"),
+                    "height": f.get("height"),
+                }
+                for f in (info.get("formats") or [])
+            ],
         }
     except ReelValidationError:
         raise
@@ -317,17 +328,35 @@ def _select_format_string(quality_id: str, has_ffmpeg: bool) -> tuple[str, dict[
         try:
             height = int(quality_id.split("_", 1)[1])
             if has_ffmpeg:
-                fmt = f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={height}]+bestaudio/best[height<={height}]/best"
+                fmt = (
+                    f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/"
+                    f"bestvideo[height<={height}]+bestaudio/"
+                    f"best[height<={height}][acodec!=none][vcodec!=none][ext=mp4]/"
+                    f"best[height<={height}][acodec!=none][vcodec!=none]/"
+                    f"best[acodec!=none][vcodec!=none]/"
+                    f"best[height<={height}]/best"
+                )
                 return fmt, {"merge_output_format": "mp4"}
-            return f"best[height<={height}][ext=mp4]/best[height<={height}]/best", {}
+            return (
+                f"best[height<={height}][acodec!=none][ext=mp4]/"
+                f"best[height<={height}][acodec!=none]/"
+                f"best[acodec!=none]/best[height<={height}]/best",
+                {},
+            )
         except ValueError:
             pass
 
     if has_ffmpeg:
-        return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best", {
-            "merge_output_format": "mp4"
-        }
-    return "best[ext=mp4]/best", {}
+        return (
+            "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
+            "bestvideo+bestaudio/"
+            "best[acodec!=none][vcodec!=none][ext=mp4]/"
+            "best[acodec!=none][vcodec!=none]/"
+            "best[acodec!=none]/"
+            "best[ext=mp4]/best",
+            {"merge_output_format": "mp4"},
+        )
+    return "best[acodec!=none][ext=mp4]/best[acodec!=none]/best[ext=mp4]/best", {}
 
 
 def download_reel(
