@@ -207,6 +207,71 @@ def _build_base_opts(
     return opts
 
 
+def _extract_clips_audio_from_product(product_media: dict[str, Any]) -> dict[str, Any] | None:
+    """Extract separate licensed-music or original-sound URL from Instagram clips_metadata."""
+    clips = product_media.get("clips_metadata") or {}
+    if not isinstance(clips, dict):
+        return None
+
+    music_info = clips.get("music_info") or {}
+    asset = music_info.get("music_asset_info") or {}
+    consumption = music_info.get("music_consumption_info") or {}
+    audio_url = (
+        asset.get("progressive_download_url")
+        or asset.get("fast_start_progressive_download_url")
+    )
+    if audio_url:
+        return {
+            "url": audio_url,
+            "start_ms": int(consumption.get("audio_asset_start_time_in_ms") or 0),
+            "duration_ms": int(consumption.get("overlap_duration_in_ms") or 0),
+            "title": asset.get("title"),
+            "artist": asset.get("display_artist"),
+            "source": "music_info",
+        }
+
+    orig = clips.get("original_sound_info") or {}
+    orig_url = orig.get("progressive_download_url")
+    if orig_url:
+        consumption = orig.get("consumption_info") or {}
+        return {
+            "url": orig_url,
+            "start_ms": int(consumption.get("audio_asset_start_time_in_ms") or 0),
+            "duration_ms": int(consumption.get("overlap_duration_in_ms") or 0),
+            "title": orig.get("original_audio_title"),
+            "artist": None,
+            "source": "original_sound_info",
+        }
+
+    return None
+
+
+def _attach_instagram_audio_hook(ydl: yt_dlp.YoutubeDL) -> dict[str, Any]:
+    """Wrap yt-dlp InstagramIE._extract_product_media to capture clips_metadata audio."""
+    captured: dict[str, Any] = {}
+    try:
+        ie = ydl.get_info_extractor("Instagram")
+    except Exception:
+        return captured
+
+    orig_extract = getattr(ie, "_extract_product_media", None)
+    if not callable(orig_extract):
+        return captured
+
+    def wrapped(product_media: dict[str, Any]) -> dict[str, Any]:
+        result = orig_extract(product_media)
+        if isinstance(product_media, dict):
+            captured["has_audio"] = product_media.get("has_audio")
+            captured["product_keys"] = sorted(product_media.keys())
+            clips = product_media.get("clips_metadata")
+            captured["clips_keys"] = sorted(clips.keys()) if isinstance(clips, dict) else None
+            captured["clips_audio"] = _extract_clips_audio_from_product(product_media)
+        return result
+
+    ie._extract_product_media = wrapped  # type: ignore[method-assign]
+    return captured
+
+
 def _summarize_formats(info: dict[str, Any]) -> list[dict[str, Any]]:
     """Build clean user-selectable quality options from yt-dlp format metadata."""
     options: list[dict[str, Any]] = [
@@ -262,6 +327,7 @@ def extract_reel_info(
     try:
         opts = _build_base_opts(cookies_path, validated_proxy)
         with yt_dlp.YoutubeDL(opts) as ydl:
+            captured = _attach_instagram_audio_hook(ydl)
             info = ydl.extract_info(canonical_url, download=False)
             if not info:
                 raise ReelExtractionError("No media metadata returned for this URL.", status_code=404)
@@ -294,6 +360,7 @@ def extract_reel_info(
                 }
                 for f in (info.get("formats") or [])
             ],
+            "clips_debug": captured,
         }
     except ReelValidationError:
         raise
