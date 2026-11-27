@@ -9,10 +9,13 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from downloader import (
     ReelExtractionError,
     ReelValidationError,
+    create_zip_bundle,
+    delete_all_downloaded_files,
     download_reel,
     extract_reel_info,
     is_ffmpeg_available,
@@ -36,6 +39,10 @@ class ReelRequest(BaseModel):
 
 class DownloadRequest(ReelRequest):
     quality_id: str = Field(default="best", max_length=32)
+
+
+class BundleRequest(BaseModel):
+    filenames: list[str] | None = Field(default=None, max_length=100)
 
 
 @app.get("/api/health")
@@ -129,6 +136,49 @@ async def get_file(filename: str, inline: bool = Query(default=False)) -> FileRe
     )
 
 
+@app.delete("/api/files")
+async def delete_all_files() -> dict[str, int]:
+    """Delete all downloaded reels from the local downloads folder."""
+    deleted_count = await asyncio.to_thread(delete_all_downloaded_files)
+    return {"deleted_count": deleted_count}
+
+
+@app.get("/api/bundle-zip")
+async def bundle_all_zip() -> FileResponse:
+    """Download all files currently in downloads/ as a single ZIP archive."""
+    try:
+        zip_path = await asyncio.to_thread(create_zip_bundle, None)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return FileResponse(
+        path=zip_path,
+        filename="instareels_bundle.zip",
+        media_type="application/zip",
+        content_disposition_type="attachment",
+        background=BackgroundTask(zip_path.unlink, missing_ok=True),
+    )
+
+
+@app.post("/api/bundle-zip")
+async def bundle_selected_zip(payload: BundleRequest) -> FileResponse:
+    """Download selected (or all) files in downloads/ as a single ZIP archive."""
+    try:
+        zip_path = await asyncio.to_thread(create_zip_bundle, payload.filenames)
+    except ReelValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return FileResponse(
+        path=zip_path,
+        filename="instareels_bundle.zip",
+        media_type="application/zip",
+        content_disposition_type="attachment",
+        background=BackgroundTask(zip_path.unlink, missing_ok=True),
+    )
+
+
 @app.delete("/api/files/{filename}")
 async def delete_file(filename: str) -> dict[str, str]:
     """Delete a downloaded reel from the local downloads folder."""
@@ -144,6 +194,25 @@ async def delete_file(filename: str) -> dict[str, str]:
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/manifest.webmanifest")
+async def manifest() -> FileResponse:
+    """Serve the PWA web app manifest."""
+    return FileResponse(
+        STATIC_DIR / "manifest.webmanifest",
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/sw.js")
+async def service_worker() -> FileResponse:
+    """Serve the PWA service worker at root scope."""
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/"},
+    )
 
 
 @app.get("/")

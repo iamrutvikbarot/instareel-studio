@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>InstaReel Studio — Instagram Reel Downloader</title>
+    <meta name="theme-color" content="#dd2a7b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
@@ -21,29 +28,36 @@
           </div>
           <div>
             <h1>InstaReel Studio</h1>
-            <p class="subtitle">Fetch &amp; download Instagram Reels in MP4 or MP3</p>
+            <p class="subtitle">Installable PWA • Share Reels directly or batch download</p>
           </div>
         </div>
 
-        <div class="status-pills" id="healthPills">
-          <span class="pill pill-muted">Checking engine…</span>
+        <div class="header-right">
+          <button type="button" class="btn btn-primary btn-sm" id="installBtn" hidden>
+            Install App
+          </button>
+          <div class="status-pills" id="healthPills">
+            <span class="pill pill-muted">Checking engine…</span>
+          </div>
         </div>
       </header>
 
       <section class="card downloader-card">
         <form id="reelForm" novalidate>
-          <label for="urlInput" class="input-label">Instagram Reel URL</label>
+          <label for="urlInput" class="input-label">
+            Instagram Reel URL(s) — paste one or multiple links
+          </label>
           <div class="url-row">
             <div class="input-wrap">
-              <input
+              <textarea
                 id="urlInput"
-                type="url"
-                placeholder="https://www.instagram.com/reel/DMEjLRAJUcF/"
+                rows="3"
+                placeholder="Paste one or multiple Instagram Reel URLs (one per line or separated by spaces)&#10;https://www.instagram.com/reel/DfO4bk2BaKs/"
                 autocomplete="off"
                 spellcheck="false"
                 required
-              />
-              <button type="button" class="icon-btn" id="clearBtn" title="Clear URL" hidden>
+              ></textarea>
+              <button type="button" class="icon-btn textarea-clear" id="clearBtn" title="Clear URLs" hidden>
                 ✕
               </button>
             </div>
@@ -58,7 +72,7 @@
               type="button"
               class="link-btn"
               id="sampleBtn"
-              data-sample="https://www.instagram.com/reel/DMEjLRAJUcF/?hvrq=emE0ZmFkb3gxMW90"
+              data-sample="https://www.instagram.com/reel/DfO4bk2BaKs/?jplx=MWpocng1ZDY0cGZiOA=="
             >
               Use sample URL
             </button>
@@ -120,6 +134,19 @@
         <div id="statusBanner" class="banner" hidden role="status" aria-live="polite"></div>
       </section>
 
+      <section id="batchCard" class="card batch-card" hidden>
+        <div class="library-header">
+          <div>
+            <h2>Batch Download Queue</h2>
+            <p id="batchSummary" class="hint-text"></p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="batchZipBtn" hidden>
+            Download All (.zip)
+          </button>
+        </div>
+        <div id="batchList" class="files-list"></div>
+      </section>
+
       <section id="previewCard" class="card preview-card" hidden>
         <div class="preview-layout">
           <div class="thumb-wrap">
@@ -162,11 +189,19 @@
         <div class="library-header">
           <div>
             <h2>Downloaded Reels</h2>
-            <p class="hint-text">Files saved locally in <code>downloads/</code></p>
+            <p class="hint-text">Files saved on server in <code>downloads/</code></p>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="refreshFilesBtn">
-            Refresh
-          </button>
+          <div class="library-actions">
+            <a class="btn btn-primary btn-sm" id="libraryZipLink" href="/api/bundle-zip" download hidden>
+              Download ZIP
+            </a>
+            <button type="button" class="btn btn-secondary btn-sm" id="refreshFilesBtn">
+              Refresh
+            </button>
+            <button type="button" class="btn btn-danger btn-sm" id="deleteAllBtn" hidden>
+              Delete All
+            </button>
+          </div>
         </div>
         <div id="filesList" class="files-list">
           <p class="empty-state">No downloaded reels yet.</p>

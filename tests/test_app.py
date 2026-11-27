@@ -80,24 +80,51 @@ def test_info_endpoint_returns_mocked_metadata():
 
 def test_files_list_serve_and_delete_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(downloader, "DOWNLOADS_DIR", tmp_path)
-    sample_file = tmp_path / "creator_DMEjLRAJUcF.mp4"
+    sample_file = tmp_path / "creator_DMEjLRAJUcF_dash-123v+dash-456a.mp4"
     sample_file.write_bytes(b"fake-mp4-data")
 
     list_resp = client.get("/api/files")
     assert list_resp.status_code == 200
     assert len(list_resp.json()["files"]) == 1
-    assert list_resp.json()["files"][0]["filename"] == "creator_DMEjLRAJUcF.mp4"
+    assert list_resp.json()["files"][0]["filename"] == sample_file.name
 
-    dl_resp = client.get("/api/files/creator_DMEjLRAJUcF.mp4")
+    dl_resp = client.get(f"/api/files/{sample_file.name}")
     assert dl_resp.status_code == 200
     assert dl_resp.content == b"fake-mp4-data"
+
+    zip_resp = client.get("/api/bundle-zip")
+    assert zip_resp.status_code == 200
+    assert zip_resp.headers["content-type"] == "application/zip"
 
     bad_resp = client.get("/api/files/..%5Capp.py")
     assert bad_resp.status_code in (400, 404)
 
-    del_resp = client.delete("/api/files/creator_DMEjLRAJUcF.mp4")
+    del_resp = client.delete(f"/api/files/{sample_file.name}")
     assert del_resp.status_code == 200
     assert not sample_file.exists()
+
+
+def test_delete_all_files_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(downloader, "DOWNLOADS_DIR", tmp_path)
+    (tmp_path / "a.mp4").write_bytes(b"1")
+    (tmp_path / "b.mp3").write_bytes(b"2")
+
+    resp = client.delete("/api/files")
+    assert resp.status_code == 200
+    assert resp.json()["deleted_count"] == 2
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_pwa_manifest_and_service_worker():
+    manifest_resp = client.get("/manifest.webmanifest")
+    assert manifest_resp.status_code == 200
+    manifest = manifest_resp.json()
+    assert manifest["share_target"]["action"] == "/"
+    assert manifest["share_target"]["params"]["text"] == "text"
+
+    sw_resp = client.get("/sw.js")
+    assert sw_resp.status_code == 200
+    assert sw_resp.headers.get("service-worker-allowed") == "/"
 
 
 def test_download_endpoint_returns_file_metadata():

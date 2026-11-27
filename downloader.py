@@ -35,7 +35,7 @@ MEDIA_PATH_RE = re.compile(
     re.IGNORECASE,
 )
 
-SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._+-]+$")
 ALLOWED_MEDIA_EXTS = {".mp4", ".webm", ".mkv", ".mov", ".mp3", ".m4a"}
 ALLOWED_THUMBNAIL_SUFFIXES = (".cdninstagram.com", ".fbcdn.net", ".instagram.com")
 
@@ -110,7 +110,12 @@ def validate_thumbnail_url(raw_url: str) -> str:
 
 def resolve_safe_file(filename: str) -> Path:
     """Resolve a downloaded file path inside DOWNLOADS_DIR safely."""
-    if not filename or not SAFE_FILENAME_RE.match(filename):
+    if (
+        not filename
+        or filename in {".", ".."}
+        or ".." in filename
+        or not SAFE_FILENAME_RE.match(filename)
+    ):
         raise ReelValidationError("Invalid filename.")
     target = (DOWNLOADS_DIR / filename).resolve()
     downloads_root = DOWNLOADS_DIR.resolve()
@@ -343,7 +348,7 @@ def download_reel(
         opts.update(
             {
                 "format": fmt_selector,
-                "outtmpl": str(DOWNLOADS_DIR / "%(uploader_id|instagram)s_%(id)s_%(format_id)s.%(ext)s"),
+                "outtmpl": str(DOWNLOADS_DIR / "%(uploader_id|instagram)s_%(id)s.%(ext)s"),
                 "overwrites": True,
             }
         )
@@ -417,3 +422,38 @@ def list_downloaded_files() -> list[dict[str, Any]]:
         )
     items.sort(key=lambda item: item["modified_at"], reverse=True)
     return items
+
+
+def delete_all_downloaded_files() -> int:
+    """Delete all downloaded media files inside DOWNLOADS_DIR."""
+    deleted = 0
+    for path in DOWNLOADS_DIR.iterdir():
+        if path.is_file() and path.suffix.lower() in ALLOWED_MEDIA_EXTS:
+            path.unlink(missing_ok=True)
+            deleted += 1
+    return deleted
+
+
+def create_zip_bundle(filenames: list[str] | None = None) -> Path:
+    """Bundle requested or all downloaded media files into a temporary ZIP archive."""
+    import zipfile
+
+    targets: list[Path] = []
+    if filenames:
+        for name in filenames:
+            targets.append(resolve_safe_file(name))
+    else:
+        for path in DOWNLOADS_DIR.iterdir():
+            if path.is_file() and path.suffix.lower() in ALLOWED_MEDIA_EXTS:
+                targets.append(path)
+
+    if not targets:
+        raise FileNotFoundError("No downloaded files available to bundle.")
+
+    fd, temp_zip = tempfile.mkstemp(prefix="instareels_", suffix=".zip")
+    os.close(fd)
+    zip_path = Path(temp_zip)
+    with zipfile.ZipFile(zip_path, mode="w", compression=zipfile.ZIP_STORED) as zf:
+        for file_path in targets:
+            zf.write(file_path, arcname=file_path.name)
+    return zip_path

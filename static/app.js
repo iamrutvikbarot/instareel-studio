@@ -14,6 +14,12 @@ const proxyInput = document.getElementById("proxyInput");
 const clearCookiesBtn = document.getElementById("clearCookiesBtn");
 const statusBanner = document.getElementById("statusBanner");
 const healthPills = document.getElementById("healthPills");
+const installBtn = document.getElementById("installBtn");
+
+const batchCard = document.getElementById("batchCard");
+const batchSummary = document.getElementById("batchSummary");
+const batchList = document.getElementById("batchList");
+const batchZipBtn = document.getElementById("batchZipBtn");
 
 const previewCard = document.getElementById("previewCard");
 const previewThumb = document.getElementById("previewThumb");
@@ -33,8 +39,30 @@ const resultPlayerWrap = document.getElementById("resultPlayerWrap");
 
 const filesList = document.getElementById("filesList");
 const refreshFilesBtn = document.getElementById("refreshFilesBtn");
+const deleteAllBtn = document.getElementById("deleteAllBtn");
+const libraryZipLink = document.getElementById("libraryZipLink");
 
-const IG_URL_RE = /^https?:\/\/(www\.|m\.)?(instagram\.com|instagr\.am)\/(?:[A-Za-z0-9._-]+\/)?(reel|reels|p|tv)\/[A-Za-z0-9_-]+/i;
+const IG_URL_EXTRACT_RE =
+  /(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/(?:[A-Za-z0-9._-]+\/)?(?:reel|reels|p|tv)\/[A-Za-z0-9_-]+[^\s,;"'<>]*/gi;
+
+let deferredInstallPrompt = null;
+let lastBatchFilenames = [];
+
+function extractInstagramUrls(rawText) {
+  if (!rawText) return [];
+  const matches = rawText.match(IG_URL_EXTRACT_RE) || [];
+  const seen = new Set();
+  const urls = [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[).,;]+$/, "");
+    const normalized = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      urls.push(normalized);
+    }
+  }
+  return urls;
+}
 
 function setBanner(message, type = "info") {
   if (!message) {
@@ -76,18 +104,29 @@ function updateUrlValidation() {
   clearBtn.hidden = val.length === 0;
   if (!val) {
     urlHint.className = "hint-text";
-    urlHint.innerHTML = 'Supports <code>/reel/</code>, <code>/reels/</code>, <code>/p/</code>, and <code>/tv/</code> links.';
-    return false;
+    urlHint.innerHTML =
+      "Supports <code>/reel/</code>, <code>/reels/</code>, <code>/p/</code>, and <code>/tv/</code> links.";
+    downloadBtn.textContent = "Download Reel";
+    return [];
   }
-  const normalized = /^https?:\/\//i.test(val) ? val : `https://${val}`;
-  if (IG_URL_RE.test(normalized)) {
+  const urls = extractInstagramUrls(val);
+  if (urls.length === 1) {
     urlHint.className = "hint-text hint-valid";
-    urlHint.textContent = "Valid Instagram media URL detected.";
-    return true;
+    urlHint.textContent = "1 valid Instagram Reel URL detected.";
+    downloadBtn.textContent = "Download Reel";
+    return urls;
+  }
+  if (urls.length > 1) {
+    urlHint.className = "hint-text hint-valid";
+    urlHint.textContent = `${urls.length} Instagram URLs detected — ready for batch download.`;
+    downloadBtn.textContent = `Download All (${urls.length})`;
+    return urls;
   }
   urlHint.className = "hint-text hint-invalid";
-  urlHint.textContent = "Enter a valid Instagram Reel or Post URL (e.g. https://www.instagram.com/reel/...).";
-  return false;
+  urlHint.textContent =
+    "Enter one or more valid Instagram Reel/Post URLs (e.g. https://www.instagram.com/reel/...).";
+  downloadBtn.textContent = "Download Reel";
+  return [];
 }
 
 async function apiRequest(path, options = {}) {
@@ -125,6 +164,15 @@ function renderMediaPlayer(container, previewUrl, mediaType) {
   el.preload = "metadata";
   el.src = previewUrl;
   container.appendChild(el);
+}
+
+function showResultPlayer(res) {
+  resultCard.hidden = false;
+  resultFilename.textContent = res.filename;
+  resultMeta.textContent = `${res.uploader || res.media_type.toUpperCase()} • ${formatBytes(res.size_bytes)}`;
+  resultSaveLink.href = res.download_url;
+  resultSaveLink.download = res.filename;
+  renderMediaPlayer(resultPlayerWrap, res.preview_url, res.media_type);
 }
 
 function renderPreview(info) {
@@ -169,7 +217,7 @@ function renderPreview(info) {
     previewStats.appendChild(span);
   }
 
-  openOriginalLink.href = info.webpage_url || urlInput.value.trim();
+  openOriginalLink.href = info.webpage_url || extractInstagramUrls(urlInput.value)[0] || "#";
 
   if (Array.isArray(info.formats) && info.formats.length > 0) {
     const previous = qualitySelect.value;
@@ -187,17 +235,24 @@ function renderPreview(info) {
 }
 
 async function handleInspect() {
-  if (!updateUrlValidation()) {
+  const urls = updateUrlValidation();
+  if (urls.length === 0) {
     setBanner("Please enter a valid Instagram Reel URL first.", "error");
     return;
   }
-  setBusy(true, "Fetching Reel metadata from Instagram…");
+  const targetUrl = urls[0];
+  setBusy(
+    true,
+    urls.length > 1
+      ? `Inspecting first of ${urls.length} Reel URLs…`
+      : "Fetching Reel metadata from Instagram…"
+  );
   try {
     const info = await apiRequest("/api/info", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        url: urlInput.value.trim(),
+        url: targetUrl,
         cookies_text: cookiesInput.value.trim() || null,
         proxy_url: proxyInput.value.trim() || null,
       }),
@@ -212,31 +267,21 @@ async function handleInspect() {
   }
 }
 
-async function handleDownload() {
-  if (!updateUrlValidation()) {
-    setBanner("Please enter a valid Instagram Reel URL first.", "error");
-    return;
-  }
+async function runSingleDownload(targetUrl) {
+  batchCard.hidden = true;
   setBusy(true, "Downloading Reel and preparing MP4/MP3…");
   try {
     const res = await apiRequest("/api/download", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        url: urlInput.value.trim(),
+        url: targetUrl,
         quality_id: qualitySelect.value,
         cookies_text: cookiesInput.value.trim() || null,
         proxy_url: proxyInput.value.trim() || null,
       }),
     });
-
-    resultCard.hidden = false;
-    resultFilename.textContent = res.filename;
-    resultMeta.textContent = `${res.uploader || "Instagram"} • ${formatBytes(res.size_bytes)}`;
-    resultSaveLink.href = res.download_url;
-    resultSaveLink.download = res.filename;
-    renderMediaPlayer(resultPlayerWrap, res.preview_url, res.media_type);
-
+    showResultPlayer(res);
     setBanner(`Downloaded "${res.filename}" (${formatBytes(res.size_bytes)}).`, "success");
     await loadFiles();
   } catch (err) {
@@ -246,10 +291,133 @@ async function handleDownload() {
   }
 }
 
+async function runBatchDownload(urls) {
+  batchCard.hidden = false;
+  batchZipBtn.hidden = true;
+  batchList.innerHTML = "";
+  lastBatchFilenames = [];
+
+  let completed = 0;
+  let failed = 0;
+
+  const updateSummary = () => {
+    batchSummary.textContent = `${completed} of ${urls.length} ready${failed ? ` • ${failed} failed` : ""}`;
+  };
+  updateSummary();
+
+  const items = urls.map((url, idx) => {
+    const row = document.createElement("div");
+    row.className = "file-item";
+
+    const left = document.createElement("div");
+    const titleEl = document.createElement("div");
+    titleEl.className = "file-name";
+    titleEl.textContent = `${idx + 1}. ${url}`;
+    const statusEl = document.createElement("div");
+    statusEl.className = "hint-text batch-status-queued";
+    statusEl.textContent = "Queued";
+    left.append(titleEl, statusEl);
+
+    const actions = document.createElement("div");
+    actions.className = "file-actions";
+
+    row.append(left, actions);
+    batchList.appendChild(row);
+    return { url, titleEl, statusEl, actions };
+  });
+
+  setBusy(true, `Downloading ${urls.length} Reels…`);
+
+  let cursor = 0;
+  const concurrency = Math.min(2, urls.length);
+
+  async function worker() {
+    while (cursor < items.length) {
+      const item = items[cursor++];
+      item.statusEl.className = "hint-text batch-status-running";
+      item.statusEl.textContent = "Downloading…";
+      try {
+        const res = await apiRequest("/api/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: item.url,
+            quality_id: qualitySelect.value,
+            cookies_text: cookiesInput.value.trim() || null,
+            proxy_url: proxyInput.value.trim() || null,
+          }),
+        });
+        completed++;
+        lastBatchFilenames.push(res.filename);
+        item.titleEl.textContent = res.filename;
+        item.statusEl.className = "hint-text batch-status-done";
+        item.statusEl.textContent = `Ready • ${formatBytes(res.size_bytes)}`;
+
+        const previewBtn = document.createElement("button");
+        previewBtn.type = "button";
+        previewBtn.className = "btn btn-secondary btn-sm";
+        previewBtn.textContent = "Preview";
+        previewBtn.addEventListener("click", () => {
+          showResultPlayer(res);
+          resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+
+        const saveLink = document.createElement("a");
+        saveLink.className = "btn btn-primary btn-sm";
+        saveLink.href = res.download_url;
+        saveLink.download = res.filename;
+        saveLink.textContent = "Save";
+
+        item.actions.append(previewBtn, saveLink);
+        if (completed === 1) {
+          showResultPlayer(res);
+        }
+      } catch (err) {
+        failed++;
+        item.statusEl.className = "hint-text batch-status-error";
+        item.statusEl.textContent = err.message;
+      }
+      updateSummary();
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  setBusy(false);
+
+  if (lastBatchFilenames.length > 0) {
+    batchZipBtn.hidden = false;
+  }
+
+  if (failed === 0) {
+    setBanner(`All ${completed} Reels downloaded and ready.`, "success");
+  } else if (completed > 0) {
+    setBanner(`Downloaded ${completed} Reels (${failed} failed).`, "info");
+  } else {
+    setBanner(`All ${failed} downloads failed.`, "error");
+  }
+  await loadFiles();
+}
+
+async function handleDownload() {
+  const urls = updateUrlValidation();
+  if (urls.length === 0) {
+    setBanner("Please enter at least one valid Instagram Reel URL.", "error");
+    return;
+  }
+  if (urls.length === 1) {
+    await runSingleDownload(urls[0]);
+  } else {
+    await runBatchDownload(urls);
+  }
+}
+
 async function loadFiles() {
   try {
     const data = await apiRequest("/api/files");
     const files = data.files || [];
+    deleteAllBtn.hidden = files.length === 0;
+    libraryZipLink.hidden = files.length === 0;
+
     if (files.length === 0) {
       filesList.innerHTML = '<p class="empty-state">No downloaded reels yet.</p>';
       return;
@@ -277,12 +445,7 @@ async function loadFiles() {
       previewBtn.className = "btn btn-secondary btn-sm";
       previewBtn.textContent = "Preview";
       previewBtn.addEventListener("click", () => {
-        resultCard.hidden = false;
-        resultFilename.textContent = file.filename;
-        resultMeta.textContent = `${file.media_type.toUpperCase()} • ${formatBytes(file.size_bytes)}`;
-        resultSaveLink.href = file.download_url;
-        resultSaveLink.download = file.filename;
-        renderMediaPlayer(resultPlayerWrap, file.preview_url, file.media_type);
+        showResultPlayer(file);
         resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
 
@@ -316,6 +479,49 @@ async function loadFiles() {
   }
 }
 
+batchZipBtn.addEventListener("click", async () => {
+  if (lastBatchFilenames.length === 0) return;
+  batchZipBtn.disabled = true;
+  try {
+    const response = await fetch("/api/bundle-zip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filenames: lastBatchFilenames }),
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to create ZIP archive.");
+    }
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = "instareels_bundle.zip";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(blobUrl);
+  } catch (err) {
+    setBanner(err.message, "error");
+  } finally {
+    batchZipBtn.disabled = false;
+  }
+});
+
+deleteAllBtn.addEventListener("click", async () => {
+  deleteAllBtn.disabled = true;
+  try {
+    const res = await apiRequest("/api/files", { method: "DELETE" });
+    resultCard.hidden = true;
+    setBanner(`Deleted ${res.deleted_count} file(s) from Downloaded Reels.`, "info");
+    await loadFiles();
+  } catch (err) {
+    setBanner(err.message, "error");
+  } finally {
+    deleteAllBtn.disabled = false;
+  }
+});
+
 urlInput.addEventListener("input", updateUrlValidation);
 
 clearBtn.addEventListener("click", () => {
@@ -328,7 +534,9 @@ pasteBtn.addEventListener("click", async () => {
   try {
     const text = await navigator.clipboard.readText();
     if (text) {
-      urlInput.value = text.trim();
+      urlInput.value = urlInput.value.trim()
+        ? `${urlInput.value.trim()}\n${text.trim()}`
+        : text.trim();
       updateUrlValidation();
     }
   } catch {
@@ -361,5 +569,42 @@ reelForm.addEventListener("submit", (event) => {
   handleDownload();
 });
 
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  installBtn.hidden = false;
+});
+
+installBtn.addEventListener("click", async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  installBtn.hidden = true;
+});
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+}
+
+function handleIncomingShareTarget() {
+  const params = new URLSearchParams(window.location.search);
+  const combined = [params.get("url"), params.get("text"), params.get("title")]
+    .filter(Boolean)
+    .join("\n");
+  if (!combined) return;
+
+  const sharedUrls = extractInstagramUrls(combined);
+  window.history.replaceState({}, document.title, "/");
+  if (sharedUrls.length > 0) {
+    urlInput.value = sharedUrls.join("\n");
+    updateUrlValidation();
+    handleDownload();
+  } else {
+    setBanner("Shared link did not contain a supported Instagram Reel URL.", "error");
+  }
+}
+
 loadHealth();
 loadFiles();
+handleIncomingShareTarget();

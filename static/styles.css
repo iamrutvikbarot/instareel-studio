@@ -123,6 +123,35 @@ h3 {
   flex-wrap: wrap;
 }
 
+.header-right,
+.library-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.textarea-clear {
+  top: 16px;
+  transform: none;
+}
+
+.batch-status-queued {
+  color: var(--muted);
+}
+
+.batch-status-running {
+  color: #93c5fd;
+}
+
+.batch-status-done {
+  color: #86efac;
+}
+
+.batch-status-error {
+  color: #fca5a5;
+}
+
 .pill {
   font-size: 0.78rem;
   padding: 5px 10px;
@@ -183,6 +212,13 @@ textarea {
   font-size: 0.96rem;
   font-family: inherit;
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+#urlInput {
+  padding: 13px 40px 13px 14px;
+  font-family: inherit;
+  font-size: 0.94rem;
+  min-height: 76px;
 }
 
 input[type="url"] {
