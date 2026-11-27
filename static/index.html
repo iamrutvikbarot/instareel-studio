@@ -177,11 +177,15 @@
         <div class="result-header">
           <div>
             <span class="badge-success">Download Ready</span>
+            <span id="resultAudioWarning" class="badge-warn" hidden>
+              No audio track (muted by Instagram)
+            </span>
             <h3 id="resultFilename"></h3>
             <p id="resultMeta" class="hint-text"></p>
           </div>
           <a id="resultSaveLink" class="btn btn-primary" download>Save to Device</a>
         </div>
+        <p id="resultAudioReason" class="hint-text" style="margin-top: 8px" hidden></p>
         <div id="resultPlayerWrap" class="player-wrap"></div>
       </section>
 

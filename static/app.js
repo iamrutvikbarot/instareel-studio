@@ -36,6 +36,8 @@ const resultFilename = document.getElementById("resultFilename");
 const resultMeta = document.getElementById("resultMeta");
 const resultSaveLink = document.getElementById("resultSaveLink");
 const resultPlayerWrap = document.getElementById("resultPlayerWrap");
+const resultAudioWarning = document.getElementById("resultAudioWarning");
+const resultAudioReason = document.getElementById("resultAudioReason");
 
 const filesList = document.getElementById("filesList");
 const refreshFilesBtn = document.getElementById("refreshFilesBtn");
@@ -174,6 +176,16 @@ function showResultPlayer(res) {
   resultMeta.textContent = `${res.uploader || res.media_type.toUpperCase()} • ${formatBytes(res.size_bytes)}`;
   resultSaveLink.href = res.download_url;
   resultSaveLink.download = res.filename;
+  if (res.has_audio === false) {
+    resultAudioWarning.hidden = false;
+    resultAudioReason.hidden = false;
+    const reason = res.audio_muted_reason || "Instagram did not provide an audio stream for this Reel.";
+    resultAudioReason.textContent = `${reason} Try providing logged-in Instagram cookies in Advanced Options.`;
+  } else {
+    resultAudioWarning.hidden = true;
+    resultAudioReason.hidden = true;
+    resultAudioReason.textContent = "";
+  }
   renderMediaPlayer(resultPlayerWrap, res.preview_url, res.media_type);
 }
 
