@@ -47,6 +47,7 @@ const IG_URL_EXTRACT_RE =
 
 let deferredInstallPrompt = null;
 let lastBatchFilenames = [];
+let currentResultFilename = null;
 
 function extractInstagramUrls(rawText) {
   if (!rawText) return [];
@@ -167,12 +168,47 @@ function renderMediaPlayer(container, previewUrl, mediaType) {
 }
 
 function showResultPlayer(res) {
+  currentResultFilename = res.filename;
   resultCard.hidden = false;
   resultFilename.textContent = res.filename;
   resultMeta.textContent = `${res.uploader || res.media_type.toUpperCase()} • ${formatBytes(res.size_bytes)}`;
   resultSaveLink.href = res.download_url;
   resultSaveLink.download = res.filename;
   renderMediaPlayer(resultPlayerWrap, res.preview_url, res.media_type);
+}
+
+function clearAllTransientUi() {
+  batchCard.hidden = true;
+  batchList.innerHTML = "";
+  batchSummary.textContent = "";
+  batchZipBtn.hidden = true;
+  lastBatchFilenames = [];
+  resultCard.hidden = true;
+  resultPlayerWrap.innerHTML = "";
+  currentResultFilename = null;
+  previewCard.hidden = true;
+}
+
+function removeFilenameFromUi(filename) {
+  lastBatchFilenames = lastBatchFilenames.filter((name) => name !== filename);
+  for (const row of [...batchList.children]) {
+    if (row.dataset.filename === filename) {
+      row.remove();
+    }
+  }
+  if (batchList.children.length === 0) {
+    batchCard.hidden = true;
+    batchSummary.textContent = "";
+    batchZipBtn.hidden = true;
+  } else {
+    batchSummary.textContent = `${lastBatchFilenames.length} ready`;
+    batchZipBtn.hidden = lastBatchFilenames.length === 0;
+  }
+  if (currentResultFilename === filename) {
+    resultCard.hidden = true;
+    resultPlayerWrap.innerHTML = "";
+    currentResultFilename = null;
+  }
 }
 
 function renderPreview(info) {
@@ -339,7 +375,7 @@ async function runBatchDownload(urls) {
 
     row.append(left, actions);
     batchList.appendChild(row);
-    return { url, titleEl, statusEl, actions };
+    return { row, url, titleEl, statusEl, actions };
   });
 
   setBusy(true, `Downloading ${urls.length} Reels…`);
@@ -365,6 +401,7 @@ async function runBatchDownload(urls) {
         });
         completed++;
         lastBatchFilenames.push(res.filename);
+        item.row.dataset.filename = res.filename;
         item.titleEl.textContent = res.filename;
         item.statusEl.className = "hint-text batch-status-done";
         item.statusEl.textContent =
@@ -483,6 +520,7 @@ async function loadFiles() {
           await apiRequest(`/api/files/${encodeURIComponent(file.filename)}`, {
             method: "DELETE",
           });
+          removeFilenameFromUi(file.filename);
           await loadFiles();
         } catch (err) {
           setBanner(err.message, "error");
@@ -531,8 +569,8 @@ deleteAllBtn.addEventListener("click", async () => {
   deleteAllBtn.disabled = true;
   try {
     const res = await apiRequest("/api/files", { method: "DELETE" });
-    resultCard.hidden = true;
-    setBanner(`Deleted ${res.deleted_count} file(s) from Downloaded Reels.`, "info");
+    clearAllTransientUi();
+    setBanner(`Deleted ${res.deleted_count} file(s) from everywhere.`, "info");
     await loadFiles();
   } catch (err) {
     setBanner(err.message, "error");
