@@ -261,41 +261,11 @@ def _attach_instagram_audio_hook(ydl: yt_dlp.YoutubeDL) -> dict[str, Any]:
     def wrapped(product_media: dict[str, Any]) -> dict[str, Any]:
         result = orig_extract(product_media)
         if isinstance(product_media, dict):
+            clips = product_media.get("clips_metadata") or {}
+            music_cons = (clips.get("music_info") or {}).get("music_consumption_info") or {}
             captured["has_audio"] = product_media.get("has_audio")
-            captured["clips_metadata"] = product_media.get("clips_metadata")
+            captured["audio_muted_reason"] = music_cons.get("should_mute_audio_reason")
             captured["clips_audio"] = _extract_clips_audio_from_product(product_media)
-            dash = product_media.get("video_dash_manifest") or ""
-            captured["dash_adaptations"] = re.findall(r"<AdaptationSet[^>]+>", dash)
-            shortcode = product_media.get("code") or result.get("id")
-            if product_media.get("has_audio") is False and shortcode:
-                try:
-                    embed_html = ie._download_webpage(
-                        f"https://www.instagram.com/p/{shortcode}/embed/captioned/",
-                        shortcode,
-                        note="Checking embed page",
-                        fatal=False,
-                        impersonate=True,
-                    ) or ""
-                    captured["embed_len"] = len(embed_html)
-                    captured["embed_has_audio_true"] = '"has_audio":true' in embed_html or '\\"has_audio\\":true' in embed_html
-                    captured["embed_audio_dash"] = 'contentType="audio"' in embed_html or 'contentType=\\"audio\\"' in embed_html
-                    captured["embed_prog_audio"] = re.findall(r'progressive_download_url[^"\']+["\']([^"\']+)', embed_html)[:3]
-                except Exception as exc:
-                    captured["embed_err"] = str(exc)
-                try:
-                    page_html = ie._download_webpage(
-                        f"https://www.instagram.com/reel/{shortcode}/",
-                        shortcode,
-                        note="Checking reel webpage",
-                        fatal=False,
-                        impersonate=True,
-                    ) or ""
-                    captured["page_len"] = len(page_html)
-                    captured["page_has_audio_true"] = '"has_audio":true' in page_html
-                    captured["page_audio_dash"] = 'contentType="audio"' in page_html or 'contentType=\\"audio\\"' in page_html
-                    captured["page_prog_audio"] = re.findall(r'progressive_download_url":"([^"]+)"', page_html)[:3]
-                except Exception as exc:
-                    captured["page_err"] = str(exc)
         return result
 
     ie._extract_product_media = wrapped  # type: ignore[method-assign]
@@ -365,6 +335,9 @@ def extract_reel_info(
             if "entries" in info and info["entries"]:
                 info = next((e for e in info["entries"] if e), info)
 
+        has_playable_audio = any(
+            (f.get("acodec") or "none") != "none" for f in (info.get("formats") or [])
+        )
         return {
             "id": info.get("id"),
             "title": info.get("title") or f"Instagram Reel {info.get('id', '')}".strip(),
@@ -378,19 +351,9 @@ def extract_reel_info(
             "webpage_url": info.get("webpage_url") or canonical_url,
             "view_count": info.get("view_count"),
             "like_count": info.get("like_count"),
+            "has_audio": has_playable_audio,
+            "audio_muted_reason": None if has_playable_audio else captured.get("audio_muted_reason"),
             "formats": _summarize_formats(info),
-            "raw_formats": [
-                {
-                    "format_id": f.get("format_id"),
-                    "ext": f.get("ext"),
-                    "vcodec": f.get("vcodec"),
-                    "acodec": f.get("acodec"),
-                    "width": f.get("width"),
-                    "height": f.get("height"),
-                }
-                for f in (info.get("formats") or [])
-            ],
-            "clips_debug": captured,
         }
     except ReelValidationError:
         raise
@@ -481,6 +444,7 @@ def download_reel(
         opts.update(extra_opts)
 
         with yt_dlp.YoutubeDL(opts) as ydl:
+            captured = _attach_instagram_audio_hook(ydl)
             info = ydl.extract_info(canonical_url, download=True)
             if not info:
                 raise ReelExtractionError("Download failed: no media returned.", status_code=404)
@@ -508,6 +472,9 @@ def download_reel(
                 final_path = max(candidates, key=lambda p: p.stat().st_mtime)
 
         stat = final_path.stat()
+        has_playable_audio = any(
+            (f.get("acodec") or "none") != "none" for f in (info.get("formats") or [])
+        )
         return {
             "filename": final_path.name,
             "size_bytes": stat.st_size,
@@ -515,6 +482,8 @@ def download_reel(
             "uploader": info.get("uploader") or info.get("uploader_id") or "Instagram Creator",
             "duration": info.get("duration"),
             "media_type": "audio" if final_path.suffix.lower() in {".mp3", ".m4a"} else "video",
+            "has_audio": has_playable_audio,
+            "audio_muted_reason": None if has_playable_audio else captured.get("audio_muted_reason"),
             "download_url": f"/api/files/{final_path.name}",
             "preview_url": f"/api/files/{final_path.name}?inline=1",
         }

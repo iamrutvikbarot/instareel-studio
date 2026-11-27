@@ -258,7 +258,15 @@ async function handleInspect() {
       }),
     });
     renderPreview(info);
-    setBanner("Reel metadata loaded. Choose a quality and click Download.", "success");
+    if (info.has_audio === false) {
+      const reason = info.audio_muted_reason || "Instagram omitted the audio stream for this request.";
+      setBanner(
+        `Reel metadata loaded, but Instagram muted the audio (${reason}). Try adding logged-in Instagram cookies in Advanced Options.`,
+        "info"
+      );
+    } else {
+      setBanner("Reel metadata loaded. Choose a quality and click Download.", "success");
+    }
   } catch (err) {
     previewCard.hidden = true;
     setBanner(err.message, "error");
@@ -282,7 +290,15 @@ async function runSingleDownload(targetUrl) {
       }),
     });
     showResultPlayer(res);
-    setBanner(`Downloaded "${res.filename}" (${formatBytes(res.size_bytes)}).`, "success");
+    if (res.has_audio === false) {
+      const reason = res.audio_muted_reason || "Instagram did not provide an audio stream.";
+      setBanner(
+        `Downloaded "${res.filename}" (${formatBytes(res.size_bytes)}) without audio — ${reason} Try adding logged-in Instagram cookies in Advanced Options.`,
+        "info"
+      );
+    } else {
+      setBanner(`Downloaded "${res.filename}" (${formatBytes(res.size_bytes)}).`, "success");
+    }
     await loadFiles();
   } catch (err) {
     setBanner(err.message, "error");
@@ -351,7 +367,10 @@ async function runBatchDownload(urls) {
         lastBatchFilenames.push(res.filename);
         item.titleEl.textContent = res.filename;
         item.statusEl.className = "hint-text batch-status-done";
-        item.statusEl.textContent = `Ready • ${formatBytes(res.size_bytes)}`;
+        item.statusEl.textContent =
+          res.has_audio === false
+            ? `Ready (no audio from Instagram) • ${formatBytes(res.size_bytes)}`
+            : `Ready • ${formatBytes(res.size_bytes)}`;
 
         const previewBtn = document.createElement("button");
         previewBtn.type = "button";
