@@ -262,10 +262,10 @@ def _attach_instagram_audio_hook(ydl: yt_dlp.YoutubeDL) -> dict[str, Any]:
         result = orig_extract(product_media)
         if isinstance(product_media, dict):
             captured["has_audio"] = product_media.get("has_audio")
-            captured["product_keys"] = sorted(product_media.keys())
-            clips = product_media.get("clips_metadata")
-            captured["clips_keys"] = sorted(clips.keys()) if isinstance(clips, dict) else None
+            captured["clips_metadata"] = product_media.get("clips_metadata")
             captured["clips_audio"] = _extract_clips_audio_from_product(product_media)
+            dash = product_media.get("video_dash_manifest") or ""
+            captured["dash_adaptations"] = re.findall(r"<AdaptationSet[^>]+>", dash)
         return result
 
     ie._extract_product_media = wrapped  # type: ignore[method-assign]
