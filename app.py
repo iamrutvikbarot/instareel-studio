@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import httpx
+import yt_dlp.version
+from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from downloader import (
+    ReelExtractionError,
+    ReelValidationError,
+    download_reel,
+    extract_reel_info,
+    is_ffmpeg_available,
+    list_downloaded_files,
+    resolve_safe_file,
+    validate_thumbnail_url,
+)
+
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(title="InstaReel Studio", version="1.0.0")
+
+
+class ReelRequest(BaseModel):
+    url: str = Field(..., min_length=5, max_length=2048)
+    cookies_text: str | None = Field(default=None, max_length=200_000)
+    proxy_url: str | None = Field(default=None, max_length=512)
+
+
+class DownloadRequest(ReelRequest):
+    quality_id: str = Field(default="best", max_length=32)
+
+
+@app.get("/api/health")
+async def health() -> dict[str, object]:
+    """Return runtime capability status for yt-dlp and ffmpeg."""
+    return {
+        "status": "ok",
+        "yt_dlp_version": yt_dlp.version.__version__,
+        "ffmpeg_available": is_ffmpeg_available(),
+    }
+
+
+@app.post("/api/info")
+async def get_reel_info(payload: ReelRequest) -> dict[str, object]:
+    """Extract metadata and available quality options for an Instagram Reel."""
+    try:
+        return await asyncio.to_thread(
+            extract_reel_info, payload.url, payload.cookies_text, payload.proxy_url
+        )
+    except ReelValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ReelExtractionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.post("/api/download")
+async def download_reel_endpoint(payload: DownloadRequest) -> dict[str, object]:
+    """Download the requested Instagram Reel and return saved file details."""
+    try:
+        return await asyncio.to_thread(
+            download_reel,
+            payload.url,
+            payload.quality_id,
+            payload.cookies_text,
+            payload.proxy_url,
+        )
+    except ReelValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ReelExtractionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.get("/api/thumbnail")
+async def proxy_thumbnail(url: str = Query(..., min_length=10, max_length=2048)) -> Response:
+    """Safely proxy Instagram CDN thumbnails so Cross-Origin-Resource-Policy does not block previews."""
+    try:
+        safe_url = validate_thumbnail_url(url)
+    except ReelValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            resp = await client.get(safe_url)
+            if resp.status_code != 200:
+                raise HTTPException(status_code=502, detail="Failed to load thumbnail.")
+            content_type = resp.headers.get("content-type", "image/jpeg")
+            if not content_type.startswith("image/"):
+                raise HTTPException(status_code=400, detail="Remote URL did not return an image.")
+            return Response(
+                content=resp.content,
+                media_type=content_type,
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+    except HTTPException:
+        raise
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Could not fetch thumbnail.") from exc
+
+
+@app.get("/api/files")
+async def list_files() -> dict[str, object]:
+    """List downloaded reels stored in the local downloads folder."""
+    return {"files": await asyncio.to_thread(list_downloaded_files)}
+
+
+@app.get("/api/files/{filename}")
+async def get_file(filename: str, inline: bool = Query(default=False)) -> FileResponse:
+    """Serve a downloaded reel either inline for preview or as a download attachment."""
+    try:
+        target = resolve_safe_file(filename)
+    except ReelValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    disposition = "inline" if inline else "attachment"
+    return FileResponse(
+        path=target,
+        filename=target.name,
+        content_disposition_type=disposition,
+    )
+
+
+@app.delete("/api/files/{filename}")
+async def delete_file(filename: str) -> dict[str, str]:
+    """Delete a downloaded reel from the local downloads folder."""
+    try:
+        target = resolve_safe_file(filename)
+    except ReelValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    target.unlink(missing_ok=True)
+    return {"deleted": target.name}
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/")
+async def index() -> FileResponse:
+    """Serve the web application entry page."""
+    return FileResponse(STATIC_DIR / "index.html")

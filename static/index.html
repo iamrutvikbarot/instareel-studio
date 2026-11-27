@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>InstaReel Studio — Instagram Reel Downloader</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="bg-glow bg-glow-1" aria-hidden="true"></div>
+    <div class="bg-glow bg-glow-2" aria-hidden="true"></div>
+
+    <main class="container">
+      <header class="header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="5"></rect>
+              <polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"></polygon>
+            </svg>
+          </div>
+          <div>
+            <h1>InstaReel Studio</h1>
+            <p class="subtitle">Fetch &amp; download Instagram Reels in MP4 or MP3</p>
+          </div>
+        </div>
+
+        <div class="status-pills" id="healthPills">
+          <span class="pill pill-muted">Checking engine…</span>
+        </div>
+      </header>
+
+      <section class="card downloader-card">
+        <form id="reelForm" novalidate>
+          <label for="urlInput" class="input-label">Instagram Reel URL</label>
+          <div class="url-row">
+            <div class="input-wrap">
+              <input
+                id="urlInput"
+                type="url"
+                placeholder="https://www.instagram.com/reel/DMEjLRAJUcF/"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <button type="button" class="icon-btn" id="clearBtn" title="Clear URL" hidden>
+                ✕
+              </button>
+            </div>
+            <button type="button" class="btn btn-secondary" id="pasteBtn">Paste</button>
+          </div>
+
+          <div class="helper-row">
+            <span id="urlHint" class="hint-text">
+              Supports <code>/reel/</code>, <code>/reels/</code>, <code>/p/</code>, and <code>/tv/</code> links.
+            </span>
+            <button
+              type="button"
+              class="link-btn"
+              id="sampleBtn"
+              data-sample="https://www.instagram.com/reel/DMEjLRAJUcF/?hvrq=emE0ZmFkb3gxMW90"
+            >
+              Use sample URL
+            </button>
+          </div>
+
+          <div class="controls-row">
+            <div class="select-group">
+              <label for="qualitySelect" class="small-label">Format / Quality</label>
+              <select id="qualitySelect">
+                <option value="best">Best Quality (MP4)</option>
+                <option value="max_1080">Up to 1080p (MP4)</option>
+                <option value="max_720">Up to 720p (MP4)</option>
+                <option value="audio_mp3">Audio Only (MP3)</option>
+              </select>
+            </div>
+
+            <div class="action-buttons">
+              <button type="button" class="btn btn-secondary" id="inspectBtn">
+                Inspect Reel
+              </button>
+              <button type="submit" class="btn btn-primary" id="downloadBtn">
+                Download Reel
+              </button>
+            </div>
+          </div>
+
+          <details class="advanced-box">
+            <summary>Advanced: Optional Proxy &amp; Instagram Cookies (<code>cookies.txt</code>)</summary>
+            <label for="proxyInput" class="small-label" style="margin-top: 10px">
+              HTTP / SOCKS Proxy URL (optional)
+            </label>
+            <input
+              id="proxyInput"
+              type="url"
+              placeholder="e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080"
+              autocomplete="off"
+              spellcheck="false"
+              style="margin-bottom: 12px"
+            />
+            <p class="advanced-note">
+              Needed only for private, age-gated, or login-restricted Reels. Paste Netscape-format
+              cookies or load a local <code>cookies.txt</code> file (used only for this request, never stored).
+            </p>
+            <div class="cookies-actions">
+              <label class="btn btn-secondary btn-sm file-label">
+                Load cookies.txt
+                <input type="file" id="cookiesFile" accept=".txt" hidden />
+              </label>
+              <button type="button" class="link-btn" id="clearCookiesBtn">Clear cookies</button>
+            </div>
+            <textarea
+              id="cookiesInput"
+              rows="4"
+              placeholder="# Netscape HTTP Cookie File&#10;.instagram.com&#9;TRUE&#9;/&#9;TRUE&#9;..."
+            ></textarea>
+          </details>
+        </form>
+
+        <div id="statusBanner" class="banner" hidden role="status" aria-live="polite"></div>
+      </section>
+
+      <section id="previewCard" class="card preview-card" hidden>
+        <div class="preview-layout">
+          <div class="thumb-wrap">
+            <img id="previewThumb" alt="Reel thumbnail preview" />
+            <span id="previewDuration" class="duration-badge" hidden></span>
+          </div>
+          <div class="preview-meta">
+            <div class="meta-top">
+              <span id="previewAuthor" class="author-badge"></span>
+              <span id="previewResolution" class="res-badge" hidden></span>
+            </div>
+            <h2 id="previewTitle"></h2>
+            <p id="previewDesc" class="desc-text"></p>
+            <div class="stats-row" id="previewStats"></div>
+            <div class="preview-actions">
+              <button type="button" class="btn btn-primary" id="previewDownloadBtn">
+                Download Selected Format
+              </button>
+              <a id="openOriginalLink" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">
+                Open on Instagram
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="resultCard" class="card result-card" hidden>
+        <div class="result-header">
+          <div>
+            <span class="badge-success">Download Ready</span>
+            <h3 id="resultFilename"></h3>
+            <p id="resultMeta" class="hint-text"></p>
+          </div>
+          <a id="resultSaveLink" class="btn btn-primary" download>Save to Device</a>
+        </div>
+        <div id="resultPlayerWrap" class="player-wrap"></div>
+      </section>
+
+      <section class="card library-card">
+        <div class="library-header">
+          <div>
+            <h2>Downloaded Reels</h2>
+            <p class="hint-text">Files saved locally in <code>downloads/</code></p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="refreshFilesBtn">
+            Refresh
+          </button>
+        </div>
+        <div id="filesList" class="files-list">
+          <p class="empty-state">No downloaded reels yet.</p>
+        </div>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
